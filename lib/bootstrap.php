@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 define('PBPUT_ROOT', dirname(__DIR__));
-define('PBPUT_VERSION', '1.12.0');
+define('PBPUT_VERSION', '1.12.1');
 
 require __DIR__ . '/util.php';
 require __DIR__ . '/I18n.php';
