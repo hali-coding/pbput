@@ -1116,9 +1116,11 @@
    * get light text and link colours so the file listing stays readable.
    */
   const BG_DEFAULT = '#1e1e1e';
-  const BG_RE = /^<style id="pbput-bg">body\{background-color:(#[0-9a-fA-F]{6})[^<]*<\/style>\n?/;
+  const BG_RE = /^<style id="pbput-bg">(body\{background-color:(#[0-9a-fA-F]{6})[^<]*)<\/style>\n?/;
   const splitBg = (html) => { const m = html.match(BG_RE); return m ? [m[0], html.slice(m[0].length)] : ['', html]; };
-  const bgOf = (html) => { const m = html.match(BG_RE); return m ? m[1].toLowerCase() : ''; };
+  const bgOf = (html) => { const m = html.match(BG_RE); return m ? m[2].toLowerCase() : ''; };
+  /** The CSS inside the block, without its tags. */
+  const bgCssOf = (html) => { const m = html.match(BG_RE); return m ? m[1] : ''; };
   const isDark = (hex) => {
     const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
       .map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
@@ -1128,12 +1130,18 @@
     (isDark(hex) ? ';color:#e6e6e6}a{color:#8ab4f8}a:visited{color:#c9a8f5}' : '}');
   const bgBlock = (hex) => (hex ? `<style id="pbput-bg">${bgCss(hex)}</style>\n` : '');
 
-  /** Allow http(s), mailto and relative links; refuse javascript:, data: and friends. */
+  /**
+   * Allow http(s), mailto (links only) and relative URLs; refuse javascript:, data:
+   * and friends. Returns the URL to use, or '' if refused. Browsers ignore tabs,
+   * newlines and leading control characters ("java\tscript:"), so those are removed
+   * first and the browser's own parser decides what the scheme is.
+   */
   const safeUrl = (v, images) => {
-    const s = (v || '').trim();
-    if (!s) return false;
-    if (/^[a-z][a-z0-9+.-]*:/i.test(s)) return images ? /^https?:/i.test(s) : /^(https?|mailto):/i.test(s);
-    return !s.startsWith('//');
+    const s = (v || '').replace(/^[\x00-\x20]+|[\x00-\x20]+$/g, '').replace(/[\t\n\r]/g, '');
+    if (!s || /^[\\/]{2}/.test(s)) return '';
+    let scheme;
+    try { scheme = new URL(s, 'https://relative.invalid/').protocol; } catch (e) { return ''; }
+    return (images ? ['http:', 'https:'] : ['http:', 'https:', 'mailto:']).includes(scheme) ? s : '';
   };
 
   /**
@@ -1209,7 +1217,7 @@
         doc.head.append(style);
       }
       // Own managed prefix, or the page-wide one (the footer shows the header's background).
-      style.textContent = (prefix || pageStyle()).replace(/<\/?style[^>]*>/g, '');
+      style.textContent = bgCssOf(prefix || pageStyle());
     }
 
     function sync() {
@@ -1267,11 +1275,13 @@
             continue;
           }
           // Unsafe link: keep its text. Unsafe image: drop it.
-          if (n.tagName === 'A' && !safeUrl(n.getAttribute('href'))) { walk(n, to); continue; }
-          if (n.tagName === 'IMG' && !safeUrl(n.getAttribute('src'), true)) continue;
+          const link = n.tagName === 'A' ? safeUrl(n.getAttribute('href')) : '';
+          const image = n.tagName === 'IMG' ? safeUrl(n.getAttribute('src'), true) : '';
+          if (n.tagName === 'A' && !link) { walk(n, to); continue; }
+          if (n.tagName === 'IMG' && !image) continue;
           const c = doc.createElement(n.tagName);
           for (const a of attrs) {
-            const v = n.getAttribute(a);
+            const v = a === 'href' ? link : a === 'src' ? image : n.getAttribute(a);
             if (v) c.setAttribute(a, v);
           }
           walk(n, c);
@@ -1312,8 +1322,8 @@
       return modal({
         title: t('link.title'), body, ok: t('link.ok'), focus: url,
         onOk: () => {
-          const href = url.value.trim();
-          if (!safeUrl(href)) throw new Error(t('link.invalid'));
+          const href = safeUrl(url.value);
+          if (!href) throw new Error(t('link.invalid'));
           range = saved;
           focusEditor();
           if (existing) {
@@ -1361,9 +1371,10 @@
       return modal({
         title: t('image.title'), body, ok: t('image.ok'), focus: url,
         onOk: () => {
-          if (!safeUrl(url.value, true)) throw new Error(t('image.invalid'));
+          const src = safeUrl(url.value, true);
+          if (!src) throw new Error(t('image.invalid'));
           const img = doc.createElement('img');
-          img.src = url.value.trim();
+          img.src = src;
           img.alt = alt.value.trim();
           range = saved;
           exec('insertHTML', img.outerHTML);
