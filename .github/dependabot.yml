@@ -1,0 +1,16 @@
+version: 2
+
+# GitHub Actions is the only dependency source in this repo. If a composer.json
+# or package.json is ever added, give it its own entry here.
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    # Skip releases younger than a week, in case one is pulled or compromised
+    cooldown:
+      default-days: 7
+    # One pull request for all action updates
+    groups:
+      actions:
+        patterns: ['*']
