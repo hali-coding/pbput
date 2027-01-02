@@ -7,6 +7,9 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    commit-message:
+      prefix: ci
+      include: scope
     # Skip releases younger than a week, in case one is pulled or compromised
     cooldown:
       default-days: 7
